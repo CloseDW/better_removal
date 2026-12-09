@@ -30,8 +30,9 @@ import java.util.List;
 
 /**
  * Jade联动：当玩家按住修饰键（左Alt，可改键）看向容器时，
- * 在Jade提示框中添加一行高亮预览，圈出将要取出的物品（空手）
- * 或将要放入的物品（手持物品+放入模式）。
+ * 在Jade提示框中添加一行高亮预览，圈出将要取出的物品（空手）、
+ * 将要放入的物品（手持物品+放入模式）、可补货的物品（补货模式）
+ * 或能补进背包的同种物品（取货模式）。
  * 物品优先读取服务端通过 {@link BetterRemovalServerData} 下发的数据，缺失时回退到客户端本地读取。
  */
 public class ExtractionPreviewProvider implements IBlockComponentProvider {
@@ -95,6 +96,16 @@ public class ExtractionPreviewProvider implements IBlockComponentProvider {
                 return;
             }
             addBox(tooltip, Component.translatable("betterremoval.jade.restock").withStyle(ChatFormatting.GREEN), items);
+            return;
+        }
+
+        // 取货模式：不要求空手，显示将从容器收回背包的可堆叠物品（服务端下发，回退客户端本地计算）
+        if (state.behavior() == Behavior.PICKUP) {
+            List<ItemStack> items = readItems(accessor, blockEntity, state);
+            if (items == null || items.isEmpty()) {
+                return;
+            }
+            addBox(tooltip, Component.translatable("betterremoval.jade.pickup").withStyle(ChatFormatting.GREEN), items);
             return;
         }
 
@@ -185,6 +196,10 @@ public class ExtractionPreviewProvider implements IBlockComponentProvider {
         }
         if (state.behavior() == Behavior.RESTOCK) {
             return OutputSlotExtractor.collectRestockPreview(blockEntity, accessor.getPlayer());
+        }
+        if (state.behavior() == Behavior.PICKUP) {
+            // 取货：容器「全部已记录槽位」上可堆叠的物品（与服务端下发口径一致）
+            return OutputSlotExtractor.collectPickupPreview(blockEntity, accessor.getPlayer());
         }
         // 取出预览：客户端本地回退时同样带上玩家——手动指认的容器要按他构造临时菜单
         return ExtractionPreviewItems.collect(accessor.getPlayer(), blockEntity, state.slots());

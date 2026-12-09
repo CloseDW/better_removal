@@ -17,25 +17,33 @@ public final class InventoryAccess implements ContainerAccess {
 
     private final BlockEntity blockEntity;
     private final Container container;
+    /** 构造时问一次就够：一个访问实例的生命周期就是一次交互。 */
+    private final int size;
 
     public InventoryAccess(BlockEntity blockEntity, Container container) {
         this.blockEntity = blockEntity;
         this.container = container;
+        this.size = sizeOf(container);
     }
 
-    @Override
-    public int size() {
+    private static int sizeOf(Container container) {
         try {
-            return this.container.getContainerSize();
+            return container.getContainerSize();
         }
         catch (Throwable t) {
+            // 模组容器的实现可能抛异常，视为没有槽位
             return 0;
         }
     }
 
     @Override
+    public int size() {
+        return this.size;
+    }
+
+    @Override
     public ItemStack get(int slot) {
-        if (slot < 0 || slot >= size()) {
+        if (slot < 0 || slot >= this.size) {
             return ItemStack.EMPTY;
         }
         try {

@@ -77,7 +77,7 @@ public final class SlotDetection {
             }
             default -> slots = new int[0];
         }
-        logDetection(blockEntity, "rule:" + rule.match(), toRoles(blockEntity, rule));
+        logDetection(blockEntity, rule);
         return slots.length == 0 ? null : slots;
     }
 
@@ -151,23 +151,23 @@ public final class SlotDetection {
         return result;
     }
 
-    /** 规则声明的角色表；仅用于日志。 */
-    private static SlotRole[] toRoles(BlockEntity blockEntity, SlotRule rule) {
+    /** 规则声明的角色名表；仅用于日志。 */
+    private static String[] roleNames(BlockEntity blockEntity, SlotRule rule) {
         if (!(blockEntity instanceof Container container)) {
-            return new SlotRole[0];
+            return new String[0];
         }
         try {
             int size = container.getContainerSize();
-            SlotRole[] extract = rule.extract().toRoles(size);
-            SlotRole[] deposit = rule.deposit().toRoles(size);
-            SlotRole[] merged = new SlotRole[size];
+            String[] extract = rule.extract().roleNames(size);
+            String[] deposit = rule.deposit().roleNames(size);
+            String[] merged = new String[size];
             for (int slot = 0; slot < size; slot++) {
-                merged[slot] = extract[slot] != SlotRole.NONE ? extract[slot] : deposit[slot];
+                merged[slot] = !SlotRole.NONE.name().equals(extract[slot]) ? extract[slot] : deposit[slot];
             }
             return merged;
         }
         catch (Throwable t) {
-            return new SlotRole[0];
+            return new String[0];
         }
     }
 
@@ -180,18 +180,26 @@ public final class SlotDetection {
         LOGGER.warn("[container] rule for {} ({}): {}", key, rule.match(), message);
     }
 
-    private static void logDetection(BlockEntity blockEntity, String source, SlotRole[] roles) {
+    /**
+     * 把「这个方块命中了哪条规则」记一条日志，同一容器只在规则变化时打印一次。
+     * <p>
+     * 角色表是规则的确定性产物，所以决定"要不要打印"只需要比较规则匹配串——
+     * 旧写法不管打不打印都会先把整张角色表拼成字符串（每个槽位一次 append），
+     * 在每次取出/放入的热路径上白付一份分配。容器尺寸真的变了由 {@link #logSizeMismatch} 报告。
+     */
+    private static void logDetection(BlockEntity blockEntity, SlotRule rule) {
         ResourceLocation id = SlotRules.blockId(blockEntity);
         String key = (id != null ? id.toString() : blockEntity.getClass().getName());
-        StringBuilder signature = new StringBuilder(source).append(" |");
-        for (int slot = 0; slot < roles.length; slot++) {
-            signature.append(' ').append(slot).append('=').append(roles[slot].name());
-        }
-        String value = signature.toString();
-        if (value.equals(LAST_LOGGED.put(key, value))) {
+        String tag = rule.match();
+        if (tag.equals(LAST_LOGGED.put(key, tag))) {
             return;
         }
-        LOGGER.info("[container] {} -> {}", key, value);
+        String[] roles = roleNames(blockEntity, rule);
+        StringBuilder signature = new StringBuilder("rule:").append(tag).append(" |");
+        for (int slot = 0; slot < roles.length; slot++) {
+            signature.append(' ').append(slot).append('=').append(roles[slot]);
+        }
+        LOGGER.info("[container] {} -> {}", key, signature);
     }
 
     // ---------- inventory接口启发式（只给主动探测用） ----------

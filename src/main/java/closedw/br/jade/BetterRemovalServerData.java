@@ -15,7 +15,7 @@ import snownee.jade.api.IServerDataProvider;
 import java.util.List;
 
 /**
- * Jade服务端数据提供器：把当前模式下将要取出/补货的真实物品下发给客户端。
+ * Jade服务端数据提供器：把当前模式下将要取出/补货/取货的真实物品下发给客户端。
  */
 public class BetterRemovalServerData implements IServerDataProvider<BlockAccessor> {
 
@@ -48,6 +48,10 @@ public class BetterRemovalServerData implements IServerDataProvider<BlockAccesso
         else if (state.behavior() == Behavior.RESTOCK) {
             // 补货：服务端同时知道容器内容与玩家背包，直接算出可补物品
             items = OutputSlotExtractor.collectRestockPreview(accessor.getBlockEntity(), player);
+        }
+        else if (state.behavior() == Behavior.PICKUP) {
+            // 取货：容器里可收回背包的可堆叠物品（客户端本地也能读，但以服务端的权威内容为准）
+            items = OutputSlotExtractor.collectPickupPreview(accessor.getBlockEntity(), player);
         }
         else {
             return;

@@ -42,12 +42,9 @@ public final class CookingPotSupport implements ContainerSupport {
 
     @Override
     public int[] extractSlots(BlockEntity blockEntity, SlotSet mode) {
-        ContainerAccess access = access(blockEntity);
-        if (access == null) {
-            return null;
-        }
+        // 槽位表是固定的，不需要先构造一个 ContainerAccess 再丢掉（那样每次多一轮反射）
         return switch (mode) {
-            case ALL -> ContainerSupport.allSlots(access);
+            case ALL -> ContainerSupport.allSlots(new CookingPotAccess(blockEntity));
             case OUTPUT -> OUTPUT_SLOTS;
             case INPUT -> INPUT_SLOTS;
             case FUEL -> FUEL_SLOTS;

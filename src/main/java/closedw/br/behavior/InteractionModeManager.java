@@ -27,7 +27,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 按玩家记录交互模式（行为=取出/放入/补货/主动探测 + 槽位），并持久化到配置文件（服务器重启后仍保留）。
+ * 按玩家记录交互模式（行为=取出/放入/补货/取货/主动探测 + 槽位），并持久化到配置文件（服务器重启后仍保留）。
  * 配置文件位于 config/better-removal-modes.properties，键为玩家UUID，值为"ACTION:MODE"。
  */
 public final class InteractionModeManager {
@@ -165,7 +165,7 @@ public final class InteractionModeManager {
                 new ExtractionModeSyncPayload(state.behavior(), state.slots(), isProbeAvailable(), isMappingAvailable()));
     }
 
-    /** 防御非法组合：放入预设只允许 input/fuel；补货固定全部；主动探测/手动指认不使用槽位模式 */
+    /** 防御非法组合：放入预设只允许 input/fuel；补货/取货固定全部；主动探测/手动指认不使用槽位模式 */
     private static InteractionMode sanitize(InteractionMode state) {
         if (state.behavior() == Behavior.PROBE || state.behavior() == Behavior.MAPPING) {
             return new InteractionMode(state.behavior(), SlotSet.ALL);
@@ -175,6 +175,9 @@ public final class InteractionModeManager {
         }
         if (state.behavior() == Behavior.RESTOCK && state.slots() != SlotSet.ALL) {
             return new InteractionMode(Behavior.RESTOCK, SlotSet.ALL);
+        }
+        if (state.behavior() == Behavior.PICKUP && state.slots() != SlotSet.ALL) {
+            return new InteractionMode(Behavior.PICKUP, SlotSet.ALL);
         }
         return state;
     }
@@ -192,7 +195,7 @@ public final class InteractionModeManager {
     }
 
     /**
-     * 生成模式提示文本，如：当前模式【取出 · 输出槽】；补货/主动探测没有槽位预设，只显示行为名。
+     * 生成模式提示文本，如：当前模式【取出 · 输出槽】；补货/取货/主动探测没有槽位预设，只显示行为名。
      */
     public static Component getStateMessage(InteractionMode state) {
         MutableComponent prefix = Component.translatable("betterremoval.message.state_prefix")

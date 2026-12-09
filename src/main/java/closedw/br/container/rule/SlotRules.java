@@ -106,42 +106,9 @@ public final class SlotRules {
     }
 
     /**
-     * 匹配串语法（忽略大小写）：
-     * {@code *} / 模组ID / {@code 模组ID:*} / {@code 模组ID:方块ID} / {@code @类名前缀}。
-     * 逗号分隔多个匹配项，命中任意一个即算匹配。
+     * 匹配串的解析与匹配逻辑在 {@link MatchPattern}：规则与手动指认的映射共用同一套，
+     * 并且在构造时就预编译好（查询路径上不再 split/小写化）。
      */
-    public static boolean matchesEntry(BlockEntity blockEntity, String rawEntry) {
-        if (blockEntity == null || rawEntry == null) {
-            return false;
-        }
-        for (String part : rawEntry.split(",")) {
-            if (matchesSingleEntry(blockEntity, part)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean matchesSingleEntry(BlockEntity blockEntity, String rawEntry) {
-        String entry = rawEntry.trim().toLowerCase(Locale.ROOT);
-        if (entry.isEmpty()) {
-            return false;
-        }
-        if (entry.equals("*")) {
-            return true;
-        }
-        if (entry.startsWith("@")) {
-            return blockEntity.getClass().getName().toLowerCase(Locale.ROOT).startsWith(entry.substring(1));
-        }
-        ResourceLocation id = blockId(blockEntity);
-        if (id == null) {
-            return false;
-        }
-        if (entry.equals(id.getNamespace()) || entry.equals(id.getNamespace() + ":*")) {
-            return true;
-        }
-        return entry.equals(id.toString());
-    }
 
     /** 该方块实体的方块 ID；取不到时返回 null（例如方块实体不在世界里）。 */
     public static ResourceLocation blockId(BlockEntity blockEntity) {

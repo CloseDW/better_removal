@@ -50,9 +50,8 @@ public final class OvenSupport implements ContainerSupport {
 
     @Override
     public int[] extractSlots(BlockEntity blockEntity, SlotSet mode) {
-        if (access(blockEntity) == null) {
-            return null;
-        }
+        // 内部容器取不到时由调用方的 access(...) 返回 null 决定"不可用"；
+        // 这里为了判空提前构造一次容器纯属白跑一轮反射。
         return switch (mode) {
             case ALL -> ALL_SLOTS;
             case OUTPUT -> OUTPUT_SLOTS;
@@ -63,9 +62,6 @@ public final class OvenSupport implements ContainerSupport {
 
     @Override
     public int[] depositSlots(BlockEntity blockEntity, SlotSet mode) {
-        if (access(blockEntity) == null) {
-            return null;
-        }
         return switch (mode) {
             case INPUT -> INPUT_SLOTS;
             case FUEL -> FUEL_SLOTS;

@@ -32,7 +32,7 @@ public final class CookingPotAccess implements ContainerAccess {
         if (slot < 0 || slot >= SIZE) {
             return ItemStack.EMPTY;
         }
-        ItemStack stack = FarmersDelightSupport.getSlot(null, this.blockEntity.getBlockPos(), this.blockEntity, slot);
+        ItemStack stack = FarmersDelightSupport.getSlot(this.blockEntity, slot);
         return stack == null ? ItemStack.EMPTY : stack;
     }
 
@@ -41,7 +41,7 @@ public final class CookingPotAccess implements ContainerAccess {
         if (slot < 0 || slot >= SIZE) {
             return 0;
         }
-        return FarmersDelightSupport.insertToSlot(null, this.blockEntity.getBlockPos(), this.blockEntity, slot, stack, simulate);
+        return FarmersDelightSupport.insertToSlot(this.blockEntity, slot, stack, simulate);
     }
 
     @Override
@@ -49,7 +49,7 @@ public final class CookingPotAccess implements ContainerAccess {
         if (slot < 0 || slot >= SIZE) {
             return;
         }
-        FarmersDelightSupport.removeFromSlot(null, this.blockEntity.getBlockPos(), this.blockEntity, slot, count);
+        FarmersDelightSupport.removeFromSlot(this.blockEntity, slot, count);
     }
 
     @Override

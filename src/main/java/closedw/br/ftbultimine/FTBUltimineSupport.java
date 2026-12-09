@@ -18,7 +18,7 @@ public final class FTBUltimineSupport {
     private static final String API_CLASS = "dev.ftb.mods.ftbultimine.api.FTBUltimineAPI";
     private static final String API_INTERFACE_CLASS = "dev.ftb.mods.ftbultimine.api.FTBUltimineAPI$API";
 
-    private static final boolean LOADED = checkLoaded();
+    private static final boolean LOADED = ModList.get().isLoaded(MOD_ID);
 
     private static final Method API_GETTER;
     private static final Method API_CURRENT_SELECTION;
@@ -45,15 +45,6 @@ public final class FTBUltimineSupport {
     }
 
     private FTBUltimineSupport() {
-    }
-
-    private static boolean checkLoaded() {
-        try {
-            return ModList.get().isLoaded(MOD_ID);
-        }
-        catch (Throwable t) {
-            return false;
-        }
     }
 
     /**

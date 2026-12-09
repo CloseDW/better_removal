@@ -93,7 +93,8 @@ public final class SlotRuleParser {
             String rawRole = token.substring(0, separator);
             String rawSlots = token.substring(separator + 1);
             SlotRole role = roleFor(rawRole);
-            if (role == null) {
+            boolean any = isAnyRole(rawRole);
+            if (role == null && !any) {
                 return List.of();
             }
             List<Integer> slots = parseSlots(rawSlots);
@@ -104,7 +105,7 @@ public final class SlotRuleParser {
                 // "input=" 这种空槽位表是写错了，整条规则作废，而不是当成"什么都不声明"
                 return List.of();
             }
-            assignments.add(new SlotRule.Assignment(role, slots));
+            assignments.add(new SlotRule.Assignment(any ? null : role, slots));
         }
         if (assignments.isEmpty()) {
             return rules;
@@ -153,14 +154,14 @@ public final class SlotRuleParser {
         if (extract.isEmpty() && deposit.isEmpty()) {
             return rules;
         }
-        // match 原样保留（可以含逗号分隔的多个候选），由 SlotRules.matchesEntry 逐个尝试。
+        // match 原样保留（可以含逗号分隔的多个候选），由 MatchPattern 在构造 SlotRule 时预编译。
         rules.add(new SlotRule(match, configKey, group, defaultEnabled, declaredSize, sided, extract, deposit));
         return rules;
     }
 
     /**
      * 解析一个方向的槽位声明对象：{@code { "input": [0, 1], "output": "*" }}。
-     * 对象缺失或没有任何角色键时返回空表。
+     * 角色键 {@code any} 表示该槽位同时算输入/燃料/输出。对象缺失或没有任何角色键时返回空表。
      */
     private static SlotRule.DeclaredSlots parseDirection(JsonElement element) {
         if (element == null || !element.isJsonObject()) {
@@ -170,11 +171,13 @@ public final class SlotRuleParser {
         List<SlotRule.Assignment> assignments = new ArrayList<>();
         // JsonObject 保留书写顺序，正好用作“后面的覆盖前面的”语义
         for (Map.Entry<String, JsonElement> entry : object.entrySet()) {
-            SlotRole role = roleFor(entry.getKey());
-            if (role == null) {
+            String key = entry.getKey();
+            SlotRole role = roleFor(key);
+            boolean any = isAnyRole(key);
+            if (role == null && !any) {
                 continue;
             }
-            assignments.add(new SlotRule.Assignment(role, parseSlots(entry.getValue())));
+            assignments.add(new SlotRule.Assignment(any ? null : role, parseSlots(entry.getValue())));
         }
         if (assignments.isEmpty()) {
             return SlotRule.DeclaredSlots.EMPTY;
@@ -254,6 +257,11 @@ public final class SlotRuleParser {
             case "ignore", "none" -> SlotRole.NONE;
             default -> null;
         };
+    }
+
+    /** 角色键 {@code any}：该槽位同时算输入、燃料与输出（箱子、木桶、潜影盒这类没有槽位区分的容器）。 */
+    private static boolean isAnyRole(String key) {
+        return key != null && key.trim().toLowerCase(Locale.ROOT).equals("any");
     }
 
     private static String asString(JsonElement element) {

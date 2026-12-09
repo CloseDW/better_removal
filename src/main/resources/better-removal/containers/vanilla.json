@@ -35,27 +35,53 @@
       "deposit": { "input": [3], "fuel": [4] }
     },
     {
-      "_note": "A container with no input/fuel distinction: every slot counts as both input and output, so all three slot presets reach it. Uses * and therefore declares no size",
+      "_note": "A container with no input/fuel distinction: every slot is marked any, so all three slot presets reach it. Uses * and therefore declares no size",
       "match": "minecraft:hopper",
       "config": "hopper",
       "default": true,
-      "extract": { "input": "*", "fuel": "*", "output": "*" },
-      "deposit": { "input": "*", "fuel": "*" }
+      "extract": { "any": "*" },
+      "deposit": { "any": "*" }
     },
     {
       "_note": "Dispenser and dropper share the DispenserBlockEntity class, so they are told apart by block id only, with no @class fallback",
       "match": "minecraft:dispenser",
       "config": "dispenser",
       "default": true,
-      "extract": { "input": "*", "fuel": "*", "output": "*" },
-      "deposit": { "input": "*", "fuel": "*" }
+      "extract": { "any": "*" },
+      "deposit": { "any": "*" }
     },
     {
       "match": "minecraft:dropper",
       "config": "dropper",
       "default": true,
-      "extract": { "input": "*", "fuel": "*", "output": "*" },
-      "deposit": { "input": "*", "fuel": "*" }
+      "extract": { "any": "*" },
+      "deposit": { "any": "*" }
+    },
+    {
+      "_note": "Plain storage: no slot has a special role, so every slot counts as both input and output. A double chest is addressed one half at a time - the block entity behind the clicked half holds its own 27 slots.",
+      "match": "minecraft:chest, minecraft:trapped_chest",
+      "config": "chest",
+      "default": true,
+      "size": 27,
+      "extract": { "any": "*" },
+      "deposit": { "any": "*" }
+    },
+    {
+      "match": "minecraft:barrel, @net.minecraft.world.level.block.entity.BarrelBlockEntity",
+      "config": "barrel",
+      "default": true,
+      "size": 27,
+      "extract": { "any": "*" },
+      "deposit": { "any": "*" }
+    },
+    {
+      "_note": "All 17 shulker box colours share one block entity class; the explicit ids keep the startup block-id check meaningful, the @class fallback keeps the rule working if an id is renamed.",
+      "match": "minecraft:shulker_box, minecraft:white_shulker_box, minecraft:orange_shulker_box, minecraft:magenta_shulker_box, minecraft:light_blue_shulker_box, minecraft:yellow_shulker_box, minecraft:lime_shulker_box, minecraft:pink_shulker_box, minecraft:gray_shulker_box, minecraft:light_gray_shulker_box, minecraft:cyan_shulker_box, minecraft:purple_shulker_box, minecraft:blue_shulker_box, minecraft:brown_shulker_box, minecraft:green_shulker_box, minecraft:red_shulker_box, minecraft:black_shulker_box, @net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity",
+      "config": "shulker_box",
+      "default": true,
+      "size": 27,
+      "extract": { "any": "*" },
+      "deposit": { "any": "*" }
     }
   ]
 }

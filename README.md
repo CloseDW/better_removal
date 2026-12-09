@@ -4,7 +4,7 @@ English | [中文](README.zh_cn.md)
 
 NeoForge 1.21.1: hold **Left Alt** (rebindable) and **right-click** a container to move items in or
 out of it — **without opening its GUI**.
-- **Empty hands** = extract; **holding an item** = deposit.
+- **Empty hands** = extract; **holding an item** = deposit (the **Pickup** preset works either way).
 - Hold the **mode key** and scroll to switch presets; release to apply:
 
 | Preset | Effect |
@@ -13,6 +13,7 @@ out of it — **without opening its GUI**.
 | Extract · Input / Fuel / All | Extracts the named slots |
 | Deposit · Input / Fuel | Deposits into the named slots |
 | Restock | Refills input/fuel slots with matching items from your inventory (empty slots are skipped) |
+| Pickup | Tops up the matching stacks you already carry from the container's input/fuel/output slots|
 | Manual Mapping | Opens the container's GUI so you can tag its slots |
 
 Deposits respect the container's own slot filters (a furnace's fuel slot only accepts fuel).
@@ -48,6 +49,9 @@ is what the built-in rules cover.
 | Fossils and Archeology Sifter | yes | input |
 | Fossils and Archeology Culture Vat · Worktable | yes | input / fuel |
 | Iron Furnaces (all tiers) | yes | input / fuel |
+| Chest · Trapped Chest · Barrel · Shulker Box | yes | every slot |
+
+> A double chest is handled one half at a time: the block entity behind the clicked half holds its own 27 slots.
 
 > ※ These two are the only containers that **cannot be reached by a rule**: their block entities do not
 > implement vanilla `Container`, so their slots cannot be addressed by slot number, which is why they are
@@ -76,7 +80,7 @@ numbers are meaningless there — but their **GUI menu** can always reach the sl
    master switch for every tagging action.
 4. Close the GUI. The mapping is saved to `config/better-removal/menu-maps.json` on the server.
 
-From then on the container behaves like the built-in ones: extract / deposit / restock without its
+From then on the container behaves like the built-in ones: extract / deposit / restock / pickup without its
 GUI, and the tags decide which slots each action touches.
 
 Things worth knowing:
@@ -113,9 +117,10 @@ ironfurnaces input=0 fuel=1 output=2
 somemod:crusher,somemod:grinder input=* output=9,10
 ```
 
-Slots are comma-separated and `*` means every slot. Roles are `input`, `fuel`, `output`, `ignore`.
-Later assignments win, so `output=* ignore=5` means "everything is output except slot 5". A rule
-written wrong is skipped, and the reason is logged.
+Slots are comma-separated and `*` means every slot. Roles are `input`, `fuel`, `output`, `ignore`,
+plus `any` for containers with no slot distinction (`any=*` marks every slot as input, fuel and
+output at once). Later assignments win, so `output=* ignore=5` means "everything is output except
+slot 5". A rule written wrong is skipped, and the reason is logged.
 
 ### JSON format
 
@@ -144,6 +149,9 @@ Used for built-in compatibility and mod self-declaration, as `better-removal/con
 | `default` | no | Default value of that switch (defaults to `true`) |
 | `size` | no | Total slot count; enables out-of-range checks at startup and mismatch warnings at runtime |
 | `sided` | no | `true` to also require `canTakeItemThroughFace` before extracting |
+
+`extract` / `deposit` also accept `any` as a role: `{ "any": "*" }` gives every slot all three roles
+at once (chest, barrel and shulker box use it).
 
 > Only rules with a `config` key show up in Configured, and only those can be turned off.
 

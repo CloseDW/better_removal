@@ -40,66 +40,56 @@ import java.util.Set;
 /**
  * 左Alt（可改键）+ 右键容器直接交互，不用打开容器的 GUI：
  * 空手=按当前槽位模式取出物品；手持物品=按当前槽位模式放入物品（放入预设）；
- * 补货预设=空手右击，从背包向容器输入槽和燃料槽补充已有同类物品（空槽不补）。
+ * 补货预设=空手右击，从背包向容器输入槽和燃料槽补充已有同类物品（空槽不补）；
+ * 取货预设=右击，把容器已记录槽位里与背包同种的物品补进背包格子（每格补到满叠，空手/手持均可）。
  * 模式通过模式滚轮（按住模式键+滚轮）切换。
  * 容器类型统一由 {@link ContainerRegistry} 描述，容器可通过Configured的配置菜单开关。
  */
 @EventBusSubscriber(modid = BetterRemoval.MODID)
 public final class OutputSlotExtractor {
 
+    /** 背包单格最多补到 64（物品自身堆叠上限更小时按它算）。 */
+    private static final int PLAYER_STACK_LIMIT = 64;
+
     private OutputSlotExtractor() {
     }
+
+    /*
+     * Configured 在 neoforge.mods.toml 里声明为 type="required"，缺了它 FML 在加载期就拒绝启动，
+     * 根本走不到下面这些方法。所以这里不再包 catch (LinkageError)：那层兜底既触发不了，
+     * 又会把将来 Configured 改 API 的真实不兼容吞成"所有开关都读默认值"。
+     */
 
     /**
      * 查询某个容器是否启用。
      */
     public static boolean isContainerEnabled(String key) {
-        try {
-            return BetterRemovalConfig.get().isEnabled(key);
-        }
-        catch (LinkageError e) {
-            return true;
-        }
+        return BetterRemovalConfig.get().isEnabled(key);
     }
 
     /**
-     * 查询整数配置。读不到时返回 fallback。
+     * 查询整数配置。键不存在时由 {@link BetterRemovalConfig#getInt} 回落到它自己登记的默认值。
      */
-    public static int getConfigInt(String key, int fallback) {
-        try {
-            return BetterRemovalConfig.get().getInt(key);
-        }
-        catch (LinkageError e) {
-            return fallback;
-        }
+    public static int getConfigInt(String key) {
+        return BetterRemovalConfig.get().getInt(key);
     }
 
     /**
      * 查询一个"默认关闭"的实验性开关（{@code menu_mapping} / {@code experimental_transfer_probe}）。
      * <p>
-     * 与 {@link #isContainerEnabled} 刻意相反：读不到配置时返回 <b>false</b>。
-     * 容器开关缺失配置时按"开启"处理（宁可照旧也不要静默失效），但实验性功能必须相反——
-     * 缺配置就当没开，否则它会绕过"默认关闭"的约定自己冒出来。
+     * 与容器开关刻意相反：这两个键在 {@link BetterRemovalConfig#DEFAULT_VALUES} 里登记为 {@code false}，
+     * 所以键缺失时按"关闭"处理；容器开关缺失时按"开启"处理（宁可照旧也不要静默失效）。
+     * 实验性功能必须相反——缺配置就当没开，否则它会绕过"默认关闭"的约定自己冒出来。
      */
     public static boolean isExperimentalSwitchOn(String key) {
-        try {
-            return BetterRemovalConfig.get().isEnabled(key);
-        }
-        catch (LinkageError e) {
-            return false;
-        }
+        return BetterRemovalConfig.get().isEnabled(key);
     }
 
     /**
-     * 查询字符串列表配置（声明式槽位规则）。未安装Configured时返回空列表。
+     * 查询字符串列表配置（声明式槽位规则）。
      */
     public static List<String> getConfigList(String key) {
-        try {
-            return BetterRemovalConfig.get().getList(key);
-        }
-        catch (LinkageError e) {
-            return List.of();
-        }
+        return BetterRemovalConfig.get().getList(key);
     }
 
     /**
@@ -126,7 +116,7 @@ public final class OutputSlotExtractor {
         if (shape == null || shape.isEmpty()) {
             return null;
         }
-        int max = getConfigInt("ftb_ultimine_max_containers", 64);
+        int max = getConfigInt("ftb_ultimine_max_containers");
         if (max <= 0) {
             return null;
         }
@@ -275,6 +265,11 @@ public final class OutputSlotExtractor {
             return false;
         }
 
+        // ---------- 取货：把容器里与背包同种的物品补进背包格子 ----------
+        if (state.behavior() == Behavior.PICKUP) {
+            return handlePickup(player, level, pos);
+        }
+
         boolean emptyHands = player.getMainHandItem().isEmpty() && player.getOffhandItem().isEmpty();
 
         // ---------- 取出（空手）/ 补货（空手）----------
@@ -378,11 +373,6 @@ public final class OutputSlotExtractor {
         return Stacks.isSameItem(a, b);
     }
 
-    /**
-     * 把主手物品放入容器的指定槽位（同类堆叠优先合并，空槽其次）。
-     * 每个槽位都会先经过 canPlaceItem 校验。
-     * @return 是否放入了至少一个物品
-     */
     	/**
 	 * 把整除后的余数<b>轮流</b>分给"还有空间"的槽位。
 	 * <p>
@@ -409,8 +399,10 @@ public final class OutputSlotExtractor {
 	
 
     /**
-     * 放入单个槽位，返回实际放入数量。
+     * 把主手物品放入容器的指定槽位（同类堆叠优先合并，空槽其次）。
+     * 每个槽位都会先经过 canPlaceItem 校验。
      * @param maxTake 本次最多放入的数量
+     * @return 实际放入的数量
      */
     private static int depositToContainerSlot(ContainerAccess access, int slot, ItemStack held, int maxTake) {
         if (held.isEmpty() || maxTake <= 0) {
@@ -426,14 +418,12 @@ public final class OutputSlotExtractor {
     }
 
     /**
-     * 连锁放入：把主手物品按权重分摊到Ultimine连锁形状内的所有可接收槽位。
-     * 权重=槽位剩余容量（空槽按整组计、同类槽按剩余空间计）
-     * 放不下的余量留在手上
+     * 连锁放入：先把主手物品均分到Ultimine连锁形状内的可接收容器，
+     * 再对每个容器按槽位顺序依次填满自己的份额；分不出去的余量留在手上。
      */
     private static boolean handleChainDeposit(Player player, Level level, List<BlockPos> chain, SlotSet slotMode, ItemStack held) {
-        // 第一遍：收集所有能接收手持物品的槽位及其权重
-        List<DepositSlot> slots = new ArrayList<>();
-        Set<ContainerAccess> dirty = new LinkedHashSet<>();
+        // 第一遍：按容器收集可接收槽位与总容量（一个槽位都塞不进的容器不参与均分）
+        List<ChainTarget> containers = new ArrayList<>();
         for (BlockPos pos : chain) {
             BlockEntity blockEntity = level.getBlockEntity(pos);
             if (blockEntity == null) {
@@ -448,20 +438,37 @@ public final class OutputSlotExtractor {
             if (depositSlots == null || access == null) {
                 continue;
             }
+            List<DepositSlot> targets = new ArrayList<>();
+            int capacity = 0;
             for (int slot : depositSlots) {
-                int weight = slotFreeCapacity(access, slot, held);
-                if (weight > 0) {
-                    slots.add(new DepositSlot(access, slot, weight));
-                    dirty.add(access);
+                int slotCapacity = slotFreeCapacity(access, slot, held);
+                if (slotCapacity > 0) {
+                    targets.add(new DepositSlot(access, slot, slotCapacity));
+                    capacity += slotCapacity;
                 }
             }
+            if (capacity > 0) {
+                containers.add(new ChainTarget(access, targets, capacity));
+            }
         }
-        if (slots.isEmpty()) {
+        if (containers.isEmpty()) {
             return false;
         }
 
-        // 按权重比例分配手持物品（权重=槽位剩余容量）
-		if (!depositWeighted(slots, held)) {
+        // 第二遍：均分到各容器（每容器 total/容器数，余数与装不下的份额补给还有容量的容器）
+        int[] share = splitAcrossContainers(held.getCount(), containers);
+
+        // 第三遍：每个容器按槽位顺序依次填满自己的份额
+        Set<ContainerAccess> dirty = new LinkedHashSet<>();
+        boolean any = false;
+        for (int i = 0; i < containers.size() && !held.isEmpty(); i++) {
+            ChainTarget target = containers.get(i);
+            if (fillTargets(target.slots(), share[i], held) > 0) {
+                any = true;
+                dirty.add(target.access());
+            }
+        }
+        if (!any) {
             return false;
         }
         for (ContainerAccess access : dirty) {
@@ -473,14 +480,35 @@ public final class OutputSlotExtractor {
         return true;
     }
 
-    /** 连锁放入的可接收槽位（权重=槽位剩余容量） */
-    private record DepositSlot(ContainerAccess access, int slot, int weight) {
+    /** 连锁放入时一个可接收容器的槽位表与总容量 */
+    private record ChainTarget(ContainerAccess access, List<DepositSlot> slots, int capacity) {
+    }
+
+    /**
+     * 把总数均分到各容器：先每容器 {@code total / 容器数}，余数与超出容器容量的份额
+     * 按顺序补给还有容量的容器，直到分完或所有容器都满了。
+     */
+    private static int[] splitAcrossContainers(int total, List<ChainTarget> containers) {
+        int n = containers.size();
+        int[] share = new int[n];
+        int[] capacity = new int[n];
+        int each = total / n;
+        long allocated = 0;
+        for (int i = 0; i < n; i++) {
+            capacity[i] = containers.get(i).capacity();
+            share[i] = Math.min(each, capacity[i]);
+            allocated += share[i];
+        }
+        spreadLeftover(share, capacity, total - (int) allocated);
+        return share;
+    }
+
+    /** 可接收槽位与它的剩余容量（空槽按整堆算、同类槽按剩余空间算） */
+    private record DepositSlot(ContainerAccess access, int slot, int capacity) {
     }
 	/**
-	 * 单容器放入：按权重（槽位剩余容量）均分到映射声明的槽位。
-	 * <p>
-	 * 曾经这里是贪心的——一口气把第一格灌满再轮到下一格，于是"手动指认了 5 个输入槽，
-	 * 物品全挤进第一个槽。
+	 * 单容器放入：按槽位顺序依次填满——先填第一个还能接收的槽位（空槽，或同种物品还有堆叠余量），
+	 * 填满后再轮到下一个。
 	 */
 	private static boolean depositToContainer(ContainerAccess access, int[] slots, ItemStack held) {
 		if (access == null || slots == null || slots.length == 0 || held.isEmpty()) {
@@ -488,63 +516,48 @@ public final class OutputSlotExtractor {
 		}
 		List<DepositSlot> targets = new ArrayList<>();
 		for (int slot : slots) {
-			int weight = slotFreeCapacity(access, slot, held);
-			if (weight > 0) {
-				targets.add(new DepositSlot(access, slot, weight));
+			int capacity = slotFreeCapacity(access, slot, held);
+			if (capacity > 0) {
+				targets.add(new DepositSlot(access, slot, capacity));
 			}
 		}
-		return depositWeighted(targets, held);
+		return depositSequential(targets, held);
 	}
 
 	/**
-	 * 按权重（槽位剩余容量）把 {@code held} 均分到给定槽位；放不下的余量留在手上。
-	 * <p>
-	 * <b>单容器放入与连锁放入共用这一个实现</b>：两者各写一套就会出现"连锁是均分的、
-	 * 单容器却是贪心灌满第一格"这种不一致。
-	 * <p>
-	 * 余数由 {@link #spreadLeftover} 在还有空间的槽位之间轮流补。
-	 *
+	 * 单容器放入：按槽位顺序依次填满，放不下的余量留在手上。
 	 * @return 是否真的放入了至少一件
 	 */
-	private static boolean depositWeighted(List<DepositSlot> targets, ItemStack held) {
+	private static boolean depositSequential(List<DepositSlot> targets, ItemStack held) {
 		if (targets == null || targets.isEmpty() || held.isEmpty()) {
 			return false;
 		}
-		long totalWeight = 0;
-		for (DepositSlot s : targets) {
-			totalWeight += s.weight();
-		}
-		if (totalWeight <= 0) {
-			return false;
-		}
-		int remaining = held.getCount();
-		int[] share = new int[targets.size()];
-		int[] capacity = new int[targets.size()];
-		long allocated = 0;
-		for (int i = 0; i < targets.size(); i++) {
-			capacity[i] = targets.get(i).weight();
-			share[i] = (int) ((long) remaining * capacity[i] / totalWeight);
-			allocated += share[i];
-		}
-		spreadLeftover(share, capacity, remaining - (int) allocated);
-
-		boolean any = false;
-		for (int i = 0; i < targets.size(); i++) {
-			if (held.isEmpty()) {
-				break;
-			}
-			if (share[i] <= 0) {
-				continue;
-			}
-			DepositSlot s = targets.get(i);
-			if (depositToContainerSlot(s.access(), s.slot(), held, share[i]) > 0) {
-				any = true;
-			}
-		}
-		return any;
+		return fillTargets(targets, held.getCount(), held) > 0;
 	}
 
-    /** 槽位剩余可放容量（权重）。空槽=手持堆叠上限；同类=剩余空间；其它=0 */
+	/**
+	 * 按槽位顺序依次填满，最多填 {@code budget} 个；单容器放入与连锁里每个容器的份额共用。
+	 * @return 实际放入数量（同时从 {@code held} 里扣掉）
+	 */
+	private static int fillTargets(List<DepositSlot> targets, int budget, ItemStack held) {
+		int filled = 0;
+		for (DepositSlot target : targets) {
+			if (budget <= 0 || held.isEmpty()) {
+				break;
+			}
+			if (target.capacity() <= 0) {
+				continue;
+			}
+			int put = depositToContainerSlot(target.access(), target.slot(), held, Math.min(target.capacity(), budget));
+			if (put > 0) {
+				filled += put;
+				budget -= put;
+			}
+		}
+		return filled;
+	}
+
+    /** 槽位剩余可放容量。空槽=手持堆叠上限；同类=剩余空间；其它=0 */
     private static int slotFreeCapacity(ContainerAccess access, int slot, ItemStack held) {
         ItemStack probe = held.copy();
         probe.setCount(held.getMaxStackSize());
@@ -609,6 +622,105 @@ public final class OutputSlotExtractor {
 
         // 单容器补货：走与连锁完全相同的那套"按剩余容量分摊"算法。
         return restockAcross(player, level, List.of(pos));
+    }
+
+    // 取货
+    /**
+     * 取货：把容器已记录槽位里与玩家背包同种的物品取出来，补进背包已有的同种格子，
+     * 每格补到满叠（最多 64）。空手与手持物品都能触发。
+     */
+    private static boolean handlePickup(Player player, Level level, BlockPos pos) {
+        if (!isContainerEnabled("pickup")) {
+            return false;
+        }
+        // ---------- FTB Ultimine 连锁取货 ----------
+        // 按住Ultimine键时，对连锁形状内所有容器逐个取货
+        List<BlockPos> chain = getChainPositions(player, pos);
+        if (chain != null) {
+            return pickupAcross(player, level, chain);
+        }
+        return pickupAcross(player, level, List.of(pos));
+    }
+
+    /**
+     * 逐容器取货：容器槽位里的物品按种类补进背包中同种的格子，补满为止。
+     * 背包里没有同种格子的物品不会被取走。
+     */
+    private static boolean pickupAcross(Player player, Level level, List<BlockPos> positions) {
+        boolean any = false;
+        for (BlockPos pos : positions) {
+            BlockEntity blockEntity = level.getBlockEntity(pos);
+            if (blockEntity == null) {
+                continue;
+            }
+            ContainerSupport support = ContainerRegistry.find(blockEntity);
+            if (support == null || !support.enabled() || !support.allowInteraction(blockEntity)) {
+                continue;
+            }
+            int[] slots = support.extractSlots(blockEntity, SlotSet.ALL);
+            ContainerAccess access = support.access(blockEntity, player);
+            if (slots == null || access == null) {
+                continue;
+            }
+            // 规则可以要求额外校验「该槽位能否被取出」
+            boolean sided = SlotDetection.ruleRequiresSidedCheck(blockEntity);
+            Container container = blockEntity instanceof Container c ? c : null;
+            boolean dirty = false;
+            for (int slot : slots) {
+                if (topUpFromSlot(player, access, slot, container, sided)) {
+                    dirty = true;
+                }
+            }
+            if (dirty) {
+                access.markDirty();
+                any = true;
+            }
+        }
+        if (!any) {
+            return false;
+        }
+        player.getInventory().setChanged();
+        playPickupSound(player, level);
+        return true;
+    }
+
+    /**
+     * 把一个容器槽位里的物品补进背包中同种的格子，每格补到满叠（最多 {@value #PLAYER_STACK_LIMIT}）。
+     * @return 是否真的取走了东西
+     */
+    private static boolean topUpFromSlot(Player player, ContainerAccess access, int slot, Container container, boolean sided) {
+        // 先拷一份模板：部分容器的 get 返回活对象，取的过程中数量会变
+        ItemStack template = access.get(slot).copy();
+        if (template.isEmpty() || template.getMaxStackSize() <= 1) {
+            return false;
+        }
+        if (sided && !SlotDetection.canExtract(container, slot, template)) {
+            return false;
+        }
+        int available = template.getCount();
+        int picked = 0;
+        NonNullList<ItemStack> main = player.getInventory().items;
+        for (int i = 0; i < main.size() && picked < available; i++) {
+            ItemStack carried = main.get(i);
+            if (topUpRoom(carried) <= 0 || !isSameItem(carried, template)) {
+                continue;
+            }
+            ItemStack portion = access.take(slot, Math.min(topUpRoom(carried), available - picked), player);
+            if (portion.isEmpty()) {
+                break;
+            }
+            carried.grow(portion.getCount());
+            picked += portion.getCount();
+        }
+        return picked > 0;
+    }
+
+    /** 背包格还能补多少：补到满叠，最多 {@value #PLAYER_STACK_LIMIT}；不可堆叠的物品返回 0。 */
+    private static int topUpRoom(ItemStack carried) {
+        if (carried == null || carried.isEmpty()) {
+            return 0;
+        }
+        return Math.max(0, Math.min(PLAYER_STACK_LIMIT, carried.getMaxStackSize()) - carried.getCount());
     }
 
     /**
@@ -857,6 +969,97 @@ public final class OutputSlotExtractor {
                 candidates.add(new RestockCandidate(existing.copy(), need));
             }
         }
+    }
+
+    // Jade 取货预览
+    /**
+     * Jade取货预览：列出容器（按住Ultimine键时是整个连锁形状）里能补进背包的同种物品及数量。
+     * 数量按背包里同种格子补满所需的量封顶，与真实取货搬走的数量一致。
+     */
+    public static List<ItemStack> collectPickupPreview(BlockEntity blockEntity, Player player) {
+        if (player == null) {
+            return List.of();
+        }
+        List<ItemStack> stored = new ArrayList<>();
+        try {
+            List<BlockPos> chain = getChainPositions(player, blockEntity.getBlockPos());
+            if (chain != null && blockEntity.getLevel() != null) {
+                for (BlockPos pos : chain) {
+                    BlockEntity be = blockEntity.getLevel().getBlockEntity(pos);
+                    if (be != null) {
+                        collectPickupCandidates(player, be, stored);
+                    }
+                }
+            }
+            else {
+                collectPickupCandidates(player, blockEntity, stored);
+            }
+        }
+        finally {
+            // 菜单槽位容器会在收集过程中临时构造菜单（只关这个玩家的）
+            MenuSlotAccess.closeAll(player);
+        }
+        return mergePickupPreview(player, stored);
+    }
+
+    /** 收集单个容器「已记录槽位」里可堆叠的物品，一个槽位一条 */
+    private static void collectPickupCandidates(Player player, BlockEntity blockEntity, List<ItemStack> out) {
+        ContainerSupport support = ContainerRegistry.find(blockEntity);
+        if (support == null || !support.enabled() || !support.allowInteraction(blockEntity)) {
+            return;
+        }
+        int[] slots = support.extractSlots(blockEntity, SlotSet.ALL);
+        ContainerAccess access = support.access(blockEntity, player);
+        if (slots == null || access == null) {
+            return;
+        }
+        for (int slot : slots) {
+            ItemStack existing = access.get(slot);
+            if (!existing.isEmpty() && existing.getMaxStackSize() > 1) {
+                out.add(existing.copy());
+            }
+        }
+    }
+
+    /** 按物品种类合并：可补量 = min(背包里同种格子补满所需的量, 容器里同种物品总量) */
+    private static List<ItemStack> mergePickupPreview(Player player, List<ItemStack> candidates) {
+        List<ItemStack> items = new ArrayList<>();
+        boolean[] grouped = new boolean[candidates.size()];
+        for (int i = 0; i < candidates.size(); i++) {
+            if (grouped[i]) {
+                continue;
+            }
+            ItemStack first = candidates.get(i);
+            grouped[i] = true;
+            int available = first.getCount();
+            for (int j = i + 1; j < candidates.size(); j++) {
+                if (!grouped[j] && isSameItem(first, candidates.get(j))) {
+                    available += candidates.get(j).getCount();
+                    grouped[j] = true;
+                }
+            }
+            int toAdd = Math.min(available, inventoryTopUpRoom(player, first));
+            if (toAdd <= 0) {
+                continue;
+            }
+            ItemStack display = first.copy();
+            display.setCount(toAdd);
+            ExtractionPreviewItems.mergeInto(items, display);
+        }
+        return items;
+    }
+
+    /** 背包里与 template 同种的格子补满所需的总量 */
+    private static int inventoryTopUpRoom(Player player, ItemStack template) {
+        int room = 0;
+        NonNullList<ItemStack> main = player.getInventory().items;
+        for (int i = 0; i < main.size(); i++) {
+            ItemStack carried = main.get(i);
+            if (!carried.isEmpty() && isSameItem(carried, template)) {
+                room += topUpRoom(carried);
+            }
+        }
+        return room;
     }
 
     // 取物

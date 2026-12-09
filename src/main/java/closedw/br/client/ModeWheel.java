@@ -19,9 +19,9 @@ import java.util.List;
 
 /**
  * 模式选择滚轮：按住模式键时在快捷栏上方显示预设列表
- * （取出-输出/输入/燃料/全部、放入-输入/放入-燃料、补货），滚轮选择，松开提交。
+ * （取出-输出/输入/燃料/全部、放入-输入/放入-燃料、补货、取货），滚轮选择，松开提交。
  * 实验性的"主动探测"开启时（{@link InteractionModeManager#isClientProbeAvailable()}），
- * 列表末尾会多出第 8 个预设；关闭时不显示。
+ * 列表末尾会再追加一个预设；手动指认同理；两者都关闭时只有基础预设。
  */
 public final class ModeWheel {
 
@@ -32,7 +32,8 @@ public final class ModeWheel {
             new InteractionMode(Behavior.EXTRACT, SlotSet.ALL),
             new InteractionMode(Behavior.DEPOSIT, SlotSet.INPUT),
             new InteractionMode(Behavior.DEPOSIT, SlotSet.FUEL),
-            new InteractionMode(Behavior.RESTOCK, SlotSet.ALL));
+            new InteractionMode(Behavior.RESTOCK, SlotSet.ALL),
+            new InteractionMode(Behavior.PICKUP, SlotSet.ALL));
 
     /** 实验性预设：主动探测（不使用槽位模式） */
     private static final InteractionMode PROBE_PRESET = new InteractionMode(Behavior.PROBE, SlotSet.ALL);

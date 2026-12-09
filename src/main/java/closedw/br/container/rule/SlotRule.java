@@ -3,7 +3,9 @@ package closedw.br.container.rule;
 import closedw.br.slot.SlotRole;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 一条槽位声明规则：把「某个方块的每个槽位是什么角色」写成数据。
@@ -14,11 +16,17 @@ import java.util.List;
 public final class SlotRule {
 
     /**
-     * 一次角色赋值。{@code slots} 为 null 表示「该容器的全部槽位」。
+     * 一次角色赋值。{@code slots} 为 null 表示「该容器的全部槽位」；
+     * {@code role} 为 null 表示「任意角色」——该槽位同时算输入、燃料与输出。
      * 顺序有意义：同一个槽位被多次声明时，后面的覆盖前面的
      * （便于写「全部输出，但 5 号槽忽略」＝ {@code output="*"} 后再 {@code ignore=[5]}）。
      */
     public record Assignment(SlotRole role, List<Integer> slots) {
+
+        /** 该赋值是否表示「任意角色」。 */
+        public boolean anyRole() {
+            return this.role == null;
+        }
     }
 
     /**
@@ -33,35 +41,63 @@ public final class SlotRule {
         }
 
         /**
-         * 生成角色表：没有声明到的槽位一律为 {@link SlotRole#NONE}，越界槽位号忽略。
-         * 遍历顺序即覆盖顺序，后写入的角色胜出。
+         * 逐槽解算声明：后写的赋值覆盖先写的，越界槽位号忽略。
+         * <p>
+         * 「任意角色」的赋值单独记在 {@code any} 里：它不落进单一角色表，
+         * 查询时对输入/燃料/输出三种集合都算数（箱子、木桶这类没有槽位区分的容器用它）。
          */
-        public SlotRole[] toRoles(int size) {
-            SlotRole[] roles = new SlotRole[Math.max(0, size)];
-            java.util.Arrays.fill(roles, SlotRole.NONE);
+        private Resolved resolve(int size) {
+            int length = Math.max(0, size);
+            SlotRole[] roles = new SlotRole[length];
+            boolean[] any = new boolean[length];
             for (Assignment assignment : this.assignments) {
                 if (assignment.slots() == null) {
-                    java.util.Arrays.fill(roles, assignment.role());
+                    for (int slot = 0; slot < length; slot++) {
+                        roles[slot] = assignment.role();
+                        any[slot] = assignment.anyRole();
+                    }
                     continue;
                 }
                 for (int slot : assignment.slots()) {
-                    if (slot >= 0 && slot < roles.length) {
+                    if (slot >= 0 && slot < length) {
                         roles[slot] = assignment.role();
+                        any[slot] = assignment.anyRole();
                     }
                 }
             }
-            return roles;
+            return new Resolved(roles, any);
         }
 
         /**
-         * 该方向下属于某个槽位集合的槽位号：取角色表里落在 {@code wanted} 中的槽位。
+         * 每个槽位的角色名（只用于日志）：未声明为 {@code NONE}，「任意角色」为 {@code INPUT|OUTPUT}。
+         */
+        public String[] roleNames(int size) {
+            Resolved resolved = resolve(size);
+            String[] names = new String[resolved.roles().length];
+            for (int slot = 0; slot < names.length; slot++) {
+                if (resolved.any()[slot]) {
+                    names[slot] = "INPUT|OUTPUT";
+                }
+                else {
+                    names[slot] = resolved.roles()[slot] == null
+                            ? SlotRole.NONE.name()
+                            : resolved.roles()[slot].name();
+                }
+            }
+            return names;
+        }
+
+        /**
+         * 该方向下属于某个槽位集合的槽位号：「任意角色」的槽位对任何集合都算数。
          * @return 有序去重的槽位号
          */
-        public int[] indicesFor(int size, java.util.Set<SlotRole> wanted) {
-            SlotRole[] roles = toRoles(size);
-            java.util.LinkedHashSet<Integer> result = new java.util.LinkedHashSet<>();
-            for (int slot = 0; slot < roles.length; slot++) {
-                if (wanted.contains(roles[slot])) {
+        public int[] indicesFor(int size, Set<SlotRole> wanted) {
+            Resolved resolved = resolve(size);
+            LinkedHashSet<Integer> result = new LinkedHashSet<>();
+            for (int slot = 0; slot < resolved.roles().length; slot++) {
+                boolean member = resolved.any()[slot]
+                        || (resolved.roles()[slot] != null && wanted.contains(resolved.roles()[slot]));
+                if (member) {
                     result.add(slot);
                 }
             }
@@ -72,9 +108,14 @@ public final class SlotRule {
             }
             return slots;
         }
+
+        /** 解算结果：角色表 + 哪些槽位是「任意角色」。 */
+        private record Resolved(SlotRole[] roles, boolean[] any) {
+        }
     }
 
     private final String match;
+    private final MatchPattern pattern;
     private final String configKey;
     private final String group;
     private final boolean defaultEnabled;
@@ -86,6 +127,8 @@ public final class SlotRule {
     public SlotRule(String match, String configKey, String group, boolean defaultEnabled, int declaredSize, boolean sided,
             DeclaredSlots extract, DeclaredSlots deposit) {
         this.match = match;
+        // 匹配串在这里预编译一次：查询路径上只做字符串比较，不再 split/小写化
+        this.pattern = MatchPattern.parse(match);
         this.configKey = configKey;
         this.group = group;
         this.defaultEnabled = defaultEnabled;
@@ -98,6 +141,11 @@ public final class SlotRule {
     /** 规则匹配串（可能含逗号分隔的多个匹配项）。 */
     public String match() {
         return this.match;
+    }
+
+    /** 预编译后的匹配串；查询时用它代替 {@link #match()} 的逐个解析。 */
+    public MatchPattern pattern() {
+        return this.pattern;
     }
 
     /** 该规则对应的 Configured 配置键；为 null 表示这条规则没有独立开关。 */

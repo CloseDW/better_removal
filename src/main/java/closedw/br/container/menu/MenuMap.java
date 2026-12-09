@@ -1,5 +1,6 @@
 package closedw.br.container.menu;
 
+import closedw.br.container.rule.MatchPattern;
 import closedw.br.slot.SlotRole;
 
 import java.util.ArrayList;
@@ -21,11 +22,14 @@ import java.util.Set;
 public final class MenuMap {
 
     private final String match;
+    private final MatchPattern pattern;
     private final int menuSize;
     private final EnumMap<SlotRole, List<Integer>> roles;
 
     public MenuMap(String match, int menuSize, Map<SlotRole, ? extends List<Integer>> roles) {
         this.match = match == null ? "" : match.trim();
+        // 匹配串只解析一次：运行时要按它逐条比较所有映射
+        this.pattern = MatchPattern.parse(this.match);
         this.menuSize = menuSize;
         EnumMap<SlotRole, List<Integer>> copy = new EnumMap<>(SlotRole.class);
         for (SlotRole role : SlotRole.values()) {
@@ -38,6 +42,11 @@ public final class MenuMap {
     /** 匹配串，语法与声明式规则一致（{@code 模组ID:方块ID}、{@code 模组ID}、{@code @类名前缀}，逗号分隔多候选）。 */
     public String match() {
         return this.match;
+    }
+
+    /** 预编译后的匹配串；查询时用它代替 {@link #match()} 的逐个解析。 */
+    public MatchPattern pattern() {
+        return this.pattern;
     }
 
     /** 指认时该容器的菜单槽位总数，用于运行时校验布局是否变过。 */

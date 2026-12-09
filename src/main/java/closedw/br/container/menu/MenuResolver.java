@@ -51,7 +51,8 @@ public final class MenuResolver {
             return null;
         }
         try {
-            return provider.createMenu(0, player.getInventory(), player);
+            // 临时菜单只用来读写槽位；构造时容器会 startOpen（箱子/潜影盒/木桶会放开关音效），这里静音
+            return MenuSounds.silently(() -> provider.createMenu(0, player.getInventory(), player));
         }
         catch (Throwable t) {
             logOnce(blockEntity, "menu construction failed: " + t);
@@ -59,13 +60,13 @@ public final class MenuResolver {
         }
     }
 
-    /** 关闭临时菜单，与真正的开/关 GUI 对称。 */
+    /** 关闭临时菜单，与真正的开/关 GUI 对称。关闭同样会触发容器的 stopOpen 音效，一并静音。 */
     public static void close(AbstractContainerMenu menu, Player player) {
         if (menu == null) {
             return;
         }
         try {
-            menu.removed(player);
+            MenuSounds.silently(() -> menu.removed(player));
         }
         catch (Throwable ignored) {
             // 关闭钩子失败不影响已经完成的物品移动

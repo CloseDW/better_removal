@@ -8,6 +8,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.Container;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -36,6 +37,24 @@ public final class SlotRuleRegistry {
 
     /** 合并后的规则表（Configured 优先，其次是文件来源）。 */
     private static volatile List<SlotRule> merged = List.of();
+
+    /**
+     * 规则表版本号：每次重建 +1，用来作废下面那条单条记忆。
+     */
+    private static volatile int generation;
+
+    /**
+     * 单条记忆：一次交互里同一个方块会被问四遍（能不能操作 / 开关是否被关 / 有没有这类槽位 /
+     * 要不要 sided 校验），而它们问的都是「这个方块命中哪条规则」。
+     * 记住上一次的答案，就把一次交互的四次扫描压成一次。
+     * <p>
+     * 用弱引用持有方块实体：这份记忆不能替被卸载的区块里的方块实体续命。
+     * 记错是不可能的——同一条记忆只对**同一个实例**且**规则表没变过**时生效。
+     */
+    private static volatile Lookup memo;
+
+    private record Lookup(WeakReference<BlockEntity> entity, int generation, SlotRule rule) {
+    }
 
     /** 重载完成后的通知者（配置层据此重建 Configured 分组与默认值）。 */
     private static final List<Consumer<Integer>> RELOAD_LISTENERS = new ArrayList<>();
@@ -81,6 +100,9 @@ public final class SlotRuleRegistry {
         List<SlotRule> rules = new ArrayList<>(configRules());
         rules.addAll(SlotRules.modRules());
         merged = List.copyOf(rules);
+        // 规则表变了，上一次的解析结果作废
+        generation++;
+        memo = null;
         validate(merged);
         return merged.size();
     }
@@ -92,8 +114,24 @@ public final class SlotRuleRegistry {
         if (blockEntity == null) {
             return null;
         }
-        for (SlotRule rule : merged) {
-            if (SlotRules.matchesEntry(blockEntity, rule.match())) {
+        Lookup last = memo;
+        if (last != null && last.generation() == generation && last.entity().get() == blockEntity) {
+            return last.rule();
+        }
+        SlotRule rule = scan(blockEntity);
+        memo = new Lookup(new WeakReference<>(blockEntity), generation, rule);
+        return rule;
+    }
+
+    /** 真正扫一遍规则表：方块 ID 只算一次，命中判定交给预编译好的 {@link MatchPattern}。 */
+    private static SlotRule scan(BlockEntity blockEntity) {
+        List<SlotRule> rules = merged;
+        if (rules.isEmpty()) {
+            return null;
+        }
+        ResourceLocation id = SlotRules.blockId(blockEntity);
+        for (SlotRule rule : rules) {
+            if (rule.pattern().matches(blockEntity, id)) {
                 return rule;
             }
         }

@@ -9,6 +9,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.loading.FMLPaths;
@@ -101,8 +102,14 @@ public final class MenuMapStore {
         if (blockEntity == null) {
             return null;
         }
-        for (MenuMap map : merged) {
-            if (SlotRules.matchesEntry(blockEntity, map.match())) {
+        List<MenuMap> maps = merged;
+        if (maps.isEmpty()) {
+            return null;
+        }
+        // 方块 ID 只算一次，交给每条映射预编译好的匹配器比较
+        ResourceLocation id = SlotRules.blockId(blockEntity);
+        for (MenuMap map : maps) {
+            if (map.pattern().matches(blockEntity, id)) {
                 return map;
             }
         }

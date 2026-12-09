@@ -112,13 +112,15 @@ public class BetterRemovalConfig implements IModConfig
                 "experimental_transfer_probe", "menu_mapping", "slot_rules"));
 
         CATEGORIES.put("general", List.of(
-                "jade_preview", "ftb_ultimine", "deposit", "restock",
+                "jade_preview", "ftb_ultimine", "deposit", "restock", "pickup",
                 "ftb_ultimine_max_containers"));
 
         DEFAULT_VALUES.put("jade_preview", true);
         DEFAULT_VALUES.put("ftb_ultimine", true);
         DEFAULT_VALUES.put("deposit", true);
         DEFAULT_VALUES.put("restock", true);
+        // 取货：把容器已记录槽位里与背包同种的物品补进背包格子（每格补到满叠）
+        DEFAULT_VALUES.put("pickup", true);
 
         // 实验性：主动探测模式（按住修饰键右击容器，把槽位探测结果以规则串打到聊天框），默认关闭
         DEFAULT_VALUES.put("experimental_transfer_probe", false);
